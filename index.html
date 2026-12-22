@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Inner PieceS · Temporally Consistent Depth</title>
+<meta content="Inner PieceS: Temporally Consistent Depth for Dynamic Regions via Piecewise-Rigid Motion Averaging. A training-free, model-agnostic method that makes the depth of moving content temporally consistent." name="description"/>
+<link href="css/style.css" rel="stylesheet"/>
+<link href="media/icon/favicon-32.png" rel="icon" sizes="32x32" type="image/png"/>
+<link href="media/icon/favicon-16.png" rel="icon" sizes="16x16" type="image/png"/>
+<link href="media/icon/apple-touch-icon.png" rel="apple-touch-icon"/>
+</head>
+<body>
+<header class="masthead">
+<h1 class="title">
+<span class="name">Inner PieceS</span>: Temporally Consistent Depth for Dynamic Regions
+      via Piecewise-Rigid Motion Averaging
+    </h1>
+<p class="authors">
+  <span class="author">Adam Betis<sup>1</sup></span>
+  <span class="author">Yoni Kasten<sup>1,2</sup></span>
+</p>
+<p class="affiliation">
+  <span><sup>1</sup>Technion</span>
+  <span><sup>2</sup>NVIDIA Research</span>
+</p>
+<nav aria-label="Paper links" class="links">
+<a class="button" href="paper/inner-pieces-draft.pdf" title="Read the supplied manuscript PDF">
+<svg aria-hidden="true" viewbox="0 0 24 24"><path d="M6 2h9l5 5v15H6z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"></path><path d="M14 2v6h6" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"></path></svg>
+<span>Paper · PDF</span>
+</a>
+<a aria-disabled="true" class="button is-disabled" href="#" tabindex="-1" title="Coming soon">
+<svg aria-hidden="true" viewbox="0 0 24 24"><path d="M4 4h16v16H4z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"></path><path d="M8 9h8M8 13h8M8 17h5" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"></path></svg>
+<span>arXiv · soon</span>
+</a>
+<a aria-disabled="true" class="button is-disabled" href="#" tabindex="-1" title="Coming soon">
+<svg aria-hidden="true" viewbox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg>
+<span>Code · soon</span>
+</a>
+</nav>
+</header><nav aria-label="On this page" class="section-nav"><a href="#method">Key idea</a><a href="#method-summary">Method</a><a href="#explore">Explore in 3D</a><a href="#consistency">Metric</a><a href="#results">Results</a></nav>
+<main><p class="tldr">
+<b><span class="name">Inner PieceS</span> makes predicted depth more consistent on moving objects</b>—without training a new model.
+    </p><section class="teaser" id="teaser">
+<video aria-label="An input video becomes a 3D point cloud. The viewpoint rotates while time is paused, then compares MegaSaM depth with and without IPS from a fixed side view." class="teaser-video" autoplay="" controls="" id="teaser-video" loop="" muted="" playsinline="" poster="media/hero/hero_poster.jpg" preload="metadata" src="media/hero/hero.mp4"></video>
+<div class="teaser-actions"><span>10 seconds · same viewpoint and frames on both sides</span></div>
+<p class="teaser-caption"><b>A natural-looking video can hide depth that jumps between frames.</b> An oblique 3D view reveals the runner’s inconsistent depth in MegaSaM; IPS reduces these jumps. Both sides show the same five frames and viewpoint, tinted blue to red over time.</p>
+<p class="teaser-caption">Training-free and model-agnostic: IPS uses the motion of locally rigid pieces to combine depth across frames. MegaSaM <span class="cite">[<a href="#ref-li2025megasam">?</a>]</span> on DAVIS <span class="cite">[<a href="#ref-Perazzi2016">?</a>]</span> <i>parkour</i>, frames 23–27, with predicted moving-object masks. Dots mark cloud centers; edges connect consecutive frames.</p>
+</section><section class="section section-wide" id="method">
+<h2>A good 2D fit is not enough</h2>
+<p class="metric-intro"><b>A piece can match the next image’s tracks and still land at a different depth.</b> Independent fits from different frames can disagree—even on a round trip. IPS reconciles them into one pose per piece, per frame.</p>
+<video aria-label="A playing 3D reconstruction and synchronized RGB video show the bear’s moving pieces. A piece of frame a is lifted to 3D with frame a’s depth, and PnP moves it so its points lie on the viewing rays from camera b’s center through frame b’s 2D tracks. Seen from camera b it matches frame b’s predicted 3D almost perfectly; from the side it sits at a different depth and tilt. The same happens from b to a. Independent forward and backward PnP motions fail to return it to its starting pose; relative motions from IPS’s recovered poses close the loop." class="explainer-video" controls="" id="idea-video" muted="" playsinline="" poster="media/method_pnp/method_pnp_v8_poster.jpg" preload="metadata" src="media/method_pnp/method_pnp_v8.mp4"></video>
+<p class="video-caption">
+        DAVIS <i>bear</i>, VGGT-Ω, one piece in frames 36–37, selected for a large disagreement.
+        Gold: the transported piece. Blue: the target frame’s independently predicted depth. Arrows: surface normals.
+        White: the starting pose in the round-trip comparison. Both final panels use the same starting mesh,
+        viewpoint, and scale. No ground truth is used.
+      </p>
+<div class="key-idea"><p class="eyebrow">The key idea</p><h3>Estimate the motion of the pieces together across time.</h3><p>The base model supplies the cameras. IPS averages pairwise rotations and solves for positions anchored to predicted depth. Relative motions derived from these per-frame poses agree around a loop.</p><p class="key-note">Loop closure demonstrates internal consistency; it does not establish ground-truth accuracy.</p></div><details class="metric-details">
+<summary>What the fits and the closing loop demonstrate</summary>
+<p>
+          Each independent motion comes from RANSAC SQPnP <span class="cite">[<a href="#ref-terzakis2020consistently">?</a>]</span>: 3D points lifted from the source frame’s raw predicted
+          depth, matched to 2D tracks in the target frame. The video transports the source piece with the estimated
+          rotation and translation in one shared 3D view. A faint source-frame ghost provides a reference while
+          the piece moves against the target frame’s predicted bear. From the target camera, PnP brings the
+          projections into agreement. Orbiting to a side view reveals their separation in 3D, with a close-up
+          from the same viewing camera. A red callout marks this GT-free inconsistency signal.
+          The fitted motion stays fixed throughout the orbit.
+          The fit never sees the target frame’s depth. Both <i>a</i> → <i>b</i> and <i>b</i> → <i>a</i> are shown independently,
+          without treating either prediction as ground truth.
+        </p>
+<p>
+<i>a</i> → <i>b</i> uses depth from <i>a</i>; <i>b</i> → <i>a</i> uses depth from <i>b</i> and is estimated independently, rather than obtained
+          by inverting <i>a</i> → <i>b</i>. Composing these raw-depth fits leaves a 17.8° rotation error and a positional
+          mismatch. This example demonstrates internal inconsistency; tracking errors and departures from
+          local rigidity can also contribute.
+        </p>
+<p>
+          IPS averages rotations across many frame pairs and recovers translations and shared canonical points
+          through depth-anchored positioning. The green panel uses relative rigid transforms derived from the
+          saved pipeline’s recovered per-frame poses, including rotation and translation. Those relative transforms
+          close the loop by construction. Both panels transport the identical raw frame-<i>a</i> mesh to isolate the motion
+          comparison. This demonstrates consistency, not ground-truth accuracy, and is not a new PnP fit to IPS-refined depth.
+        </p>
+</details>
+</section><section class="section section-wide" id="method-summary"><p class="eyebrow">From the idea to the full pipeline</p><h2>How Inner PieceS works</h2>
+<p class="metric-intro"><b>Split moving content into rigid pieces, average their motion, refine it, and use it to combine depth across frames.</b> Each refinement fixes one weakness of motions estimated from small pieces.</p>
+<video aria-describedby="overview-caption" aria-label="One diagram built step by step: input video, base depth with fixed cameras, rigid pieces, motion averaging, median correction, and consistent depth. Below motion averaging, one panel averages pairwise rotations and solves positions anchored to predicted depth; a second panel, Refine the motions, shows motion grouping, linked positioning, and pose smoothing. The finished diagram is held at the end." class="explainer-video" controls="" id="overview-video" muted="" playsinline="" poster="media/overview/overview_poster.jpg" preload="metadata" src="media/overview/overview.mp4"><track kind="chapters" label="Method chapters" src="media/overview/chapters.vtt" srclang="en"/></video>
+<nav aria-label="Jump to a method chapter" class="video-chapters">
+<button data-seek="0" type="button">00:00 Pieces</button><button data-seek="10.4" type="button">00:10 Average</button><button data-seek="17.4" type="button">00:17 Position</button><button data-seek="30.7" type="button">00:30 Group</button><button data-seek="40.4" type="button">00:40 Link</button><button data-seek="48.1" type="button">00:48 Smooth</button><button data-seek="58.5" type="button">00:58 Combine depth</button><button data-seek="74.8" type="button">01:14 Full method</button></nav>
+<p class="video-caption" id="overview-caption">DAVIS <i>camel</i>, VGGT-Ω, from a saved run with the ground-truth dynamic mask. Rotation loops and positioning are schematic; everything else shows the saved run. In motion grouping, each color is one group; gray pieces do not share a motion. In pose smoothing, every frame is one viewing ray: the piece’s distance to the camera changes by up to 1.1%, while its center moves by less than one pixel in the image.</p>
+<details class="metric-details"><summary>Read the method without playing the video</summary>
+<ol class="method-transcript">
+<li><b>Pieces.</b> Split moving content into small, approximately rigid pieces. Start with the base depth and cameras, 2D tracks, and moving-object masks; keep the cameras fixed.</li>
+<li><b>Average.</b> Estimate pairwise motions from source depth and target tracks, then average their rotations across many frame pairs into one rotation per frame.</li>
+<li><b>Position.</b> With rotations fixed, solve for translations and the piece’s shared shape, using predicted depth as an anchor.</li>
+<li><b>Group.</b> One small piece has little evidence. Pieces whose 3D centers keep a nearly constant distance share one motion, estimated again from their pooled tracks.</li>
+<li><b>Link.</b> Groups can drift apart at joints. Points across a joint keep a nearly constant distance even as the parts rotate, so linked groups are positioned together, with rotations fixed.</li>
+<li><b>Smooth.</b> Moving a small piece along its viewing ray barely changes its image, so depth can still jitter. A local quadratic fit reduces the jitter in position and rotation, only as far as the piece’s tracks still fit within a few pixels.</li>
+<li><b>Combine depth.</b> The refined motions carry depth between nearby frames. The base prediction is corrected toward their median, which keeps its surface detail.</li>
+</ol></details>
+<p class="video-caption">2D tracks: AllTracker <span class="cite">[<a href="#ref-harley2025alltracker">?</a>]</span>. Predicted moving-object masks: Grounding DINO <span class="cite">[<a href="#ref-liu2024grounding">?</a>]</span>, CLIP <span class="cite">[<a href="#ref-radford2021learningtransferablevisualmodels">?</a>]</span>, and SAM 2 <span class="cite">[<a href="#ref-ravi2025sam">?</a>]</span>.</p></section><section class="section section-wide" id="explore">
+<h2>See the difference in 3D</h2>
+<p class="metric-intro">
+<b>Short moments where a base model’s depth jumps between frames, lifted to 3D.</b>
+        Each moment builds up frame by frame: the base model on the left, the same model with IPS on the right, from the same viewpoint.
+      </p>
+<div class="ipsv">
+<div class="viewer" id="v-viewer" tabindex="-1">
+<div aria-label="Interactive 3D comparison. Drag to orbit; use the frame and view controls below." class="stage" id="v-stage" tabindex="0">
+<canvas id="v-gl"></canvas>
+<div class="tag raw" id="v-tagRaw">Base model</div><div class="tag ours" id="v-tagOurs">+ IPS</div>
+<div class="divider" id="v-divider"><i>⇔</i></div>
+<div class="frameinfo" id="v-frameinfo"></div>
+<img alt="Input frame" class="inset" id="v-inset" loading="lazy"/>
+<div class="loading" id="v-loading">Loading the first moment…</div>
+</div>
+<div class="controls">
+<div class="row">
+<button class="ctl" id="v-play" title="Space">▶ Play</button>
+<div class="timeline" id="v-timeline"><input aria-label="Frame" id="v-frame" max="0" min="0" type="range" value="0"/></div>
+<output id="v-time">–</output>
+</div>
+<div class="row">
+<div class="seg"><button class="ctl on" id="v-mSlider">Slider</button><button class="ctl" id="v-mSide">Side by side</button></div>
+<div class="seg"><button class="ctl on" id="v-cTime">Color by time</button><button class="ctl" id="v-cRgb">RGB</button></div>
+</div>
+<div class="row"><span class="legend" id="v-legend"></span></div>
+<div hidden="">
+<button id="v-prev"></button><button id="v-next"></button><select id="v-fps"><option selected="" value="6">6</option></select>
+<button id="v-dBuild"></button><button id="v-dPlay"></button><button id="v-dStack"></button><button id="v-dPaths"></button>
+<button id="v-vOblique"></button><button id="v-vTop"></button><button id="v-vSide"></button><button id="v-vCamera"></button>
+<select id="v-color"><option value="0">RGB</option><option selected="" value="1">Time</option></select>
+<select id="v-bgmode"><option selected="" value="fixed">fixed</option></select><span id="v-trailLab"></span><select id="v-trail"><option value="all">all</option></select>
+<select id="v-density"><option selected="" value=".25">.25</option></select><input checked="" id="v-cams" type="checkbox"/><input checked="" id="v-showInset" type="checkbox"/>
+<button id="v-copy"></button><code id="v-viewjson"></code>
+</div>
+</div>
+</div>
+<div aria-label="Choose a moment" class="gallery" id="v-gallery"></div>
+</div>
+<p class="video-caption">
+        Choose a moment below the viewer. Drag to orbit, Shift-drag to pan; click the view, then scroll to zoom; double-click to reset.
+        Each moment loads when it is selected (about 1 MB).
+        Moments come from MPI Sintel <span class="cite">[<a href="#ref-Butler-ECCV-2012">?</a>]</span>, Dynamic Replica <span class="cite">[<a href="#ref-karaev2023dynamicstereo">?</a>]</span>, DAVIS <span class="cite">[<a href="#ref-Perazzi2016">?</a>]</span>, and the
+        ADT <span class="cite">[<a href="#ref-pan2023ariadigitaltwinnew">?</a>]</span> and Panoptic Studio <span class="cite">[<a href="#ref-joo2015panoptic">?</a>]</span> clips of WorldTrack <span class="cite">[<a href="#ref-feng2025st4rtrack">?</a>]</span>.
+      </p>
+<details class="metric-details">
+<summary>How to read the viewer</summary>
+<p>
+          Each moment is a short window of a clip in which the base model’s depth of the moving object jumps from one frame to the next.
+          The object, the only region IPS changes, is shown in full color; the rest of the scene is the raw prediction, dimmed and
+          identical on both sides, as a reference. Both sides use the same cameras and viewpoint, so any difference between them is the
+          change in depth.
+        </p>
+<p>
+          Depth errors move points along the camera’s line of sight, which is nearly invisible from the input camera. The starting view
+          looks down on the scene, across those lines, so a depth jump appears as the object stepping toward or away from the camera.
+          Each moment builds up frame by frame, colored by time, with each frame’s object center marked: consistent depth gives an
+          ordered, evenly spaced progression, while jumps show up as frames out of line.
+        </p>
+</details>
+</section><section class="section section-wide" id="consistency">
+<h2>Measure motion, not just per-frame depth</h2>
+<p class="metric-intro">
+        After one alignment for the whole video, depth accuracy measures individual predictions.
+        <b>Absolute Consistency Error (ACE) compares their 3D displacement with ground truth.</b>
+</p>
+<video aria-label="DA3 foreground depth in 3D: small per-frame errors can produce incorrect motion. A tracked point demonstrates the displacement difference measured by ACE." class="explainer-video" controls="" muted="" playsinline="" poster="media/metric/metric_3d_local_v2_poster.jpg" preload="metadata" src="media/metric/metric_3d_local_v2.mp4"></video>
+<p class="video-caption">
+        DA3 <span class="cite">[<a href="#ref-depthanything3">?</a>]</span> on MPI Sintel <span class="cite">[<a href="#ref-Butler-ECCV-2012">?</a>]</span> <i>alley_2</i>, frames 13–15. First compare individual frames, then keep the clouds together to reveal their motion.
+        Blue → neutral → red tints distinguish the stacked frames.
+        The displacement arrows stay anchored to the same foreground point in the 3D close-up. Cyan: ground truth. Orange: prediction. Pink: their displacement difference.
+      </p>
+<details class="metric-details">
+<summary>Metric definition and alignment</summary>
+<p aria-label="ACE equals the norm of predicted displacement minus true displacement, divided by the ground-truth depth of the starting point" class="metric-equation">
+          ACE = ‖(X̂′ − X̂) − (X′ − X)‖₂ / Z
+        </p>
+<p>
+          X and X′ are the same point in two frames, linked by a ground-truth correspondence;
+          X̂ and X̂′ are lifted from predicted depth on the same viewing rays. Z is the starting point’s ground-truth depth.
+          Averaging over valid points and frame pairs gives <b>mean Absolute Consistency Error (mACE)</b> for a chosen frame gap.
+        </p>
+<p>
+          Accuracy uses a single scale and shift fitted over the whole video’s evaluated dynamic region.
+          Its errors can increase with flicker, but do not explicitly compare point displacements.
+          ACE uses one median scale per video, with no shift or per-frame alignment.
+          Individual-frame comparisons use the accuracy alignment; accumulated clouds and displacement arrows use the consistency alignment.
+        </p>
+<p>
+          Both predicted and true points use ground-truth intrinsics and their respective camera coordinates:
+          the evaluated displacement includes camera-relative motion, without predicted camera poses.
+          Displayed point clouds use the eroded ground-truth dynamic mask; the camera rotates into the plane of the selected correspondence’s viewing rays for the close-up.
+          A copy of the true displacement arrow moves to the predicted starting point without changing its direction or length; the clouds stay fixed.
+          The arrows illustrate one point’s error; mACE averages over valid points and frame pairs.
+        </p>
+</details>
+</section><section class="section section-wide" id="results">
+<h2>Results</h2>
+<p class="metric-intro"><b>21–35% lower consistency error across all six model–benchmark settings.</b> AbsRel also improves in every setting. Across individual clips, mACE improves on 151 of 153 model–clip pairs.</p>
+<div aria-hidden="true" class="results-legend">
+<span><i class="results-key results-key-raw"></i>Base model (raw)</span>
+<span><i class="results-key results-key-ips"></i>+ IPS</span>
+</div>
+<div class="results-chart" id="results-chart"></div>
+<div aria-live="polite" class="results-card" id="results-card"></div>
+<p class="video-caption">
+        Mean Absolute Consistency Error (mACE, lower is better) between consecutive frames, inside the predicted dynamic mask,
+        averaged over the clips of each benchmark, shown ×100. Since ACE divides the 3D displacement error by the point’s depth,
+        this reads as a percentage of depth: 1.5 means the predicted motion is off by 1.5% of the depth on average.
+        Each panel has its own axis. Labels give the change of IPS against
+        the same model’s raw prediction.
+        Base models: VGGT-Ω <span class="cite">[<a href="#ref-wang2026vggtomega">?</a>]</span>, Depth Anything 3 (DA3-Nested) <span class="cite">[<a href="#ref-depthanything3">?</a>]</span> and MegaSaM <span class="cite">[<a href="#ref-li2025megasam">?</a>]</span>;
+        benchmarks: MPI Sintel <span class="cite">[<a href="#ref-Butler-ECCV-2012">?</a>]</span> and Dynamic Replica <span class="cite">[<a href="#ref-karaev2023dynamicstereo">?</a>]</span>.
+      </p>
+<details class="metric-details">
+<summary>All numbers (paper Table 1)</summary>
+<div class="results-table-wrap">
+<table class="results-table">
+<thead>
+<tr><th rowspan="2">Model</th><th rowspan="2"></th><th colspan="4">MPI Sintel (22 clips)</th><th colspan="4">Dynamic Replica (29 clips)</th></tr>
+<tr><th>AbsRel ↓</th><th>logRMSE ↓</th><th>δ<sub>1.25</sub> ↑</th><th>mACE ↓</th><th>AbsRel ↓</th><th>logRMSE ↓</th><th>δ<sub>1.25</sub> ↑</th><th>mACE ↓</th></tr>
+</thead>
+<tbody>
+<tr><th rowspan="3">VGGT-Ω</th><td>Raw</td><td>0.0365</td><td>0.0705</td><td>98.47</td><td>0.01549</td><td>0.0428</td><td>0.0659</td><td>98.13</td><td>0.01285</td></tr>
+<tr><td>+ IPS</td><td>0.0351</td><td>0.0704</td><td>98.45</td><td>0.01188</td><td>0.0423</td><td>0.0657</td><td>98.14</td><td>0.00993</td></tr>
+<tr class="is-delta"><td>Δ</td><td>−3.9%</td><td>−0.2%</td><td>−0.03</td><td>−23.3%</td><td>−1.2%</td><td>−0.4%</td><td>+0.01</td><td>−22.7%</td></tr>
+<tr><th rowspan="3">DA3-Nested</th><td>Raw</td><td>0.1282</td><td>0.1812</td><td>87.47</td><td>0.03140</td><td>0.0676</td><td>0.0940</td><td>95.78</td><td>0.01801</td></tr>
+<tr><td>+ IPS</td><td>0.1272</td><td>0.1802</td><td>87.85</td><td>0.02315</td><td>0.0666</td><td>0.0929</td><td>95.86</td><td>0.01171</td></tr>
+<tr class="is-delta"><td>Δ</td><td>−0.7%</td><td>−0.6%</td><td>+0.38</td><td>−26.3%</td><td>−1.5%</td><td>−1.2%</td><td>+0.08</td><td>−35.0%</td></tr>
+<tr><th rowspan="3">MegaSaM</th><td>Raw</td><td>0.1448</td><td>0.2015</td><td>83.69</td><td>0.05147</td><td>0.0724</td><td>0.1002</td><td>94.52</td><td>0.01577</td></tr>
+<tr><td>+ IPS</td><td>0.1416</td><td>0.1986</td><td>84.08</td><td>0.03683</td><td>0.0709</td><td>0.0980</td><td>94.77</td><td>0.01238</td></tr>
+<tr class="is-delta"><td>Δ</td><td>−2.2%</td><td>−1.4%</td><td>+0.39</td><td>−28.4%</td><td>−2.1%</td><td>−2.2%</td><td>+0.24</td><td>−21.5%</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+          Accuracy after one scale-and-shift alignment per video; mACE at frame gap 1. Each model is compared with its
+          own raw prediction; Δ is the relative change of IPS against raw (ratio of clip means; δ<sub>1.25</sub> in percentage points).
+        </p>
+</details>
+<!-- <details class="metric-details"><summary>Scope and limitations</summary><p>IPS refines depth inside the selected moving regions and keeps the base cameras fixed, so camera errors are inherited. It relies on approximately rigid local pieces and usable tracks; incorrect masks or motions can reduce accuracy on individual clips. The reported improvements are benchmark averages, not a guarantee for every point or video.</p></details></section><section class="section" id="abstract"><details class="metric-details"><summary>Read the full abstract</summary>
+<p>
+        Applications such as 4D reconstruction and robotics require temporally consistent depth, especially on
+        moving objects. Learning such depth, however, demands real-world 4D ground truth, which is hard to collect.
+        As a result, existing methods remain inconsistent on moving content: feed-forward models produce fluctuating
+        depth, while optimization-based methods stabilize mainly static backgrounds, leaving dynamic regions largely
+        unconstrained. We present <span class="name">Inner PieceS</span> (IPS), a training-free, model-agnostic
+        method that decomposes moving content into small pieces that move approximately rigidly. For each piece, IPS
+        combines predicted depth with 2D tracks to estimate rigid motions between many frame pairs, makes these
+        motions consistent via motion averaging, and uses them to robustly aggregate the depth that neighboring frames
+        predict for each point. To measure temporal consistency, we compare predicted and ground-truth 3D
+        displacements along point tracks, normalized by depth so that the error is unitless, which captures errors
+        that per-frame depth metrics overlook. Applied to <span class="nowrap">VGGT-Ω</span>, MegaSaM, and Depth Anything 3, IPS reduces
+        consistency error in dynamic regions by 21–35% on MPI Sintel and Dynamic Replica, while improving
+        AbsRel in every setting, with clear qualitative gains on real-world videos.
+      </p> -->
+<!-- </details> -->
+</section><section class="section" id="citation">
+<h2>Citation</h2>
+<div class="bibtex">
+<button aria-controls="bibtex-text" class="bibtex-copy" id="bibtex-copy" type="button">Copy</button>
+<!-- <pre id="bibtex-text"><code>@misc{betis2026innerpieces,
+  title  = {Inner PieceS: Temporally Consistent Depth for Dynamic Regions
+            via Piecewise-Rigid Motion Averaging},
+  author = {Betis, Adam and Kasten, Yoni},
+  year   = {2026},
+  note   = {Manuscript}
+}</code></pre> -->
+</div>
+</section><section class="section" id="references">
+<h2>References</h2>
+<ol class="references">
+<!-- references: generated by tools/build_references.py from references.bib -->
+<li id="ref-li2025megasam">Zhengqi Li, Richard Tucker, Forrester Cole, et al. MegaSaM: Accurate, Fast, and Robust Structure and Motion from Casual Dynamic Videos. <i>CVPR</i>, 2025.</li>
+<li id="ref-Perazzi2016">F. Perazzi, J. Pont-Tuset, B. McWilliams, et al. A Benchmark Dataset and Evaluation Methodology for Video Object Segmentation. <i>CVPR</i>, 2016.</li>
+<li id="ref-terzakis2020consistently">George Terzakis and Manolis Lourakis. A Consistently Fast and Globally Optimal Solution to the Perspective-n-Point Problem. <i>ECCV</i>, 2020.</li>
+<li id="ref-harley2025alltracker">Adam W Harley, Yang You, Xinglong Sun, et al. AllTracker: Efficient Dense Point Tracking at High Resolution. <i>ICCV</i>, 2025.</li>
+<li id="ref-liu2024grounding">Shilong Liu, Zhaoyang Zeng, Tianhe Ren, et al. Grounding DINO: Marrying DINO with Grounded Pre-Training for Open-Set Object Detection. <i>ECCV</i>, 2024.</li>
+<li id="ref-radford2021learningtransferablevisualmodels">Alec Radford, Jong Wook Kim, Chris Hallacy, et al. <a href="https://arxiv.org/abs/2103.00020">Learning Transferable Visual Models From Natural Language Supervision</a>. <i>arXiv:2103.00020</i>, 2021.</li>
+<li id="ref-ravi2025sam">Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, et al. SAM 2: Segment Anything in Images and Videos. <i>ICLR</i>, 2025.</li>
+<li id="ref-Butler-ECCV-2012">D. J. Butler, J. Wulff, G. B. Stanley, and M. J. Black. A Naturalistic Open Source Movie for Optical Flow Evaluation. <i>ECCV</i>, 2012.</li>
+<li id="ref-karaev2023dynamicstereo">Nikita Karaev, Ignacio Rocco, Benjamin Graham, et al. DynamicStereo: Consistent Dynamic Depth from Stereo Videos. <i>CVPR</i>, 2023.</li>
+<li id="ref-pan2023ariadigitaltwinnew">Xiaqing Pan, Nicholas Charron, Yongqian Yang, et al. <a href="https://arxiv.org/abs/2306.06362">Aria Digital Twin: A New Benchmark Dataset for Egocentric 3D Machine Perception</a>. <i>arXiv:2306.06362</i>, 2023.</li>
+<li id="ref-joo2015panoptic">Hanbyul Joo, Hao Liu, Lei Tan, et al. Panoptic Studio: A Massively Multiview System for Social Motion Capture. <i>ICCV</i>, 2015.</li>
+<li id="ref-feng2025st4rtrack">Haiwen Feng, Junyi Zhang, Qianqian Wang, et al. St4RTrack: Simultaneous 4D Reconstruction and Tracking in the World. <i>ICCV</i>, 2025.</li>
+<li id="ref-depthanything3">Haotong Lin, Sili Chen, Jun Hao Liew, et al. <a href="https://arxiv.org/abs/2511.10647">Depth Anything 3: Recovering the Visual Space from Any Views</a>. <i>arXiv:2511.10647</i>, 2025.</li>
+<li id="ref-wang2026vggtomega">Jianyuan Wang, Minghao Chen, Shangzhan Zhang, et al. VGGT-Ω. <i>CVPR</i>, 2026.</li>
+<!-- /references -->
+</ol>
+</section></main>
+<script defer="" src="js/results.js"></script>
+<script defer="" src="media/viewer/index.js"></script>
+<script defer="" src="js/viewer.js"></script>
+<script defer="" src="js/citations.js"></script>
+<script defer="" src="js/page.js"></script></body>
+</html>
+

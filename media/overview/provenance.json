@@ -1,0 +1,70 @@
+{
+  "duration_s": 79.19999999999999,
+  "fps": 30,
+  "resolution": [
+    1920,
+    1280
+  ],
+  "chapters": [
+    [
+      "Pieces",
+      0.0
+    ],
+    [
+      "Average",
+      10.4
+    ],
+    [
+      "Position",
+      17.4
+    ],
+    [
+      "Group",
+      30.7
+    ],
+    [
+      "Link",
+      40.4
+    ],
+    [
+      "Smooth",
+      48.1
+    ],
+    [
+      "Combine depth",
+      58.5
+    ],
+    [
+      "Full method",
+      74.8
+    ]
+  ],
+  "scene": "DAVIS camel, VGGT-Omega, ground-truth dynamic mask (saved run)",
+  "schematic": "camera icons, rotation loops, positioning",
+  "real": "frames, base depth, pieces, tracks, groups, link, smoothing, median samples, correction, final depth",
+  "grouping": {
+    "groups": 8,
+    "pair": [
+      11,
+      111
+    ],
+    "group_pieces": 27,
+    "note": "One color per group; gray = does not end up sharing a motion with another piece (groups are saved after selection). Every 9th track of the single piece and every 14th of the group drawn."
+  },
+  "link": {
+    "pieces": [
+      35,
+      155
+    ],
+    "rotation_deg": 44.972855551436645,
+    "length_range_pct_of_depth": [
+      -0.38233362994318804,
+      0.40332525025420723
+    ]
+  },
+  "smoothing": {
+    "piece": 85,
+    "max_image_shift_px": 0.8403311387344843,
+    "max_depth_change_pct": 1.096725766473905
+  }
+}
